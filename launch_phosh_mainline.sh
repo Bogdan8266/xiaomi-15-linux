@@ -5,7 +5,12 @@ echo "=============================================="
 echo " Starting Phosh Mobile Desktop on Xiaomi 15   "
 echo "=============================================="
 
-# 1. Mount tmpfs for rootfs
+# 1. Boost CPU cores to maximum clock (4.09 GHz prime, 3.53 GHz performance)
+for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+    echo performance > "$g" 2>/dev/null || true
+done
+
+# 2. Mount tmpfs for rootfs
 mkdir -p /rootfs
 if [ ! -f /rootfs/usr/libexec/phosh ]; then
     echo "[1/6] Mounting 4GB tmpfs on /rootfs..."
@@ -17,7 +22,7 @@ else
     echo "[1/6] /rootfs already exists, skipping unpack."
 fi
 
-# 2. Mount virtual filesystems
+# 3. Mount virtual filesystems
 echo "[2/6] Binding system filesystems..."
 mkdir -p /rootfs/proc /rootfs/sys /rootfs/dev /rootfs/dev/pts /rootfs/dev/shm /rootfs/run /rootfs/run/dbus /rootfs/tmp/xdg
 chmod 700 /rootfs/tmp/xdg
@@ -41,7 +46,7 @@ if [ -d /sys/class/backlight/ae94000.dsi.0 ]; then
     echo 2500 > /sys/class/backlight/ae94000.dsi.0/brightness 2>/dev/null || true
 fi
 
-# 3. Start udevd, dbus, elogind, seatd
+# 4. Start udevd, dbus, elogind, seatd
 echo "[3/6] Starting system daemons (udevd, dbus, elogind, seatd)..."
 chroot /rootfs /sbin/udevd --daemon 2>/dev/null || true
 chroot /rootfs /bin/udevadm trigger --action=add 2>/dev/null || true
@@ -55,7 +60,7 @@ chroot /rootfs /usr/bin/env SEATD_VTBOUND=0 /usr/bin/seatd -u root -g root </dev
 sleep 1
 chmod 666 /rootfs/run/seatd.sock 2>/dev/null || true
 
-# 4. Phosh configuration
+# 5. Phosh configuration (scale = 2 for responsive rendering)
 echo "[4/6] Setting up Phoc and Phosh configs..."
 mkdir -p /rootfs/etc/phosh
 cat << 'EOF' > /rootfs/etc/phosh/phoc.ini
@@ -63,11 +68,11 @@ cat << 'EOF' > /rootfs/etc/phosh/phoc.ini
 xwayland=false
 
 [output:DSI-1]
-scale = 3
+scale = 2
 rotate = normal
 EOF
 
-# 5. Launch Phosh Session
+# 6. Launch Phosh Session
 echo "[5/6] Launching Phosh session..."
 killall -9 phoc gnome-session phosh squeekboard 2>/dev/null || true
 rm -rf /rootfs/tmp/xdg/*

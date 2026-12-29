@@ -1,68 +1,72 @@
 # Xiaomi 15 (dada) — Standalone Linux Bringup
 
-Experimental standalone Linux (postmarketOS / Alpine Linux aarch64) port for **Xiaomi 15** (`dada`, Qualcomm Snapdragon 8 Elite / SM8750).
+> **Status: Experimental / WIP (updates below are currently UNTESTED on a fresh clone)**
 
-Runs the mobile-friendly **Phosh (Wayland)** environment directly on the hardware with full touchscreen, audio, and Wi-Fi support.
+Experimental standalone Linux (Alpine Edge / postmarketOS GNOME Mobile and Debian Sid Lomiri/Phosh) bringup for **Xiaomi 15** (`dada`, Qualcomm Snapdragon 8 Elite / SM8750).
+
+Everything in the current mainline `7.3.0-rc5+` flow runs **RAM-only** via `fastboot boot` — it does **not** flash Android partitions.
 
 ---
 
-##  Current Status
+## Current Status
 
 | Component | Status | Notes |
 | :--- | :---: | :--- |
-| **Display** | ✅ Working | Native OLED panel running at **120 Hz** via `msm_drm` |
-| **Touchscreen** | ✅ Working | Synaptics TCM2 (`synaptics_tcm2.ko` + `xiaomi_touch.ko`) |
-| **Audio** | ✅ Working | Dual Cirrus Logic CS35L43 amps + WCD9395 codec via PulseAudio |
-| **Wi-Fi** | ✅ Working | Qualcomm FastConnect 7900 (`qca_cld3_peach_v2.ko`) |
-| **Battery / Power** | ✅ Working | Battery percentage and fuel gauge (`bq27z561.ko` + MCA stack) |
-| **Power Button Wake** | ✅ Working | Screen turns off/on without lock-screen freeze via D-Bus daemon |
-| **Haptics / Vibration** | ✅ Working | Feedbackd with Qualcomm HV haptics |
-| **Apps & Browser** | ✅ Working | Epiphany (GNOME Web) & GNOME Software installed |
-| **Android Apps** | 🟡 Ready | Waydroid installed; `binderfs` configured and mounted |
-| **Bluetooth** | 🟡 WIP | UART (`/dev/ttyHS0`) and power (`/dev/btpower`) up; needs FastConnect firmware loader |
+| **Display** | ✅ Working | OLED panel at 120 Hz; DPMS off/on (`PowerSaveMode = 3`) currently wedges DPU `enc35` (backlight-blank workaround prepared, **untested**) |
+| **Touchscreen** | ✅ Working | Synaptics TCM2 |
+| **Wi-Fi** | ✅ Working | FastConnect 7900 (`ath12k` / `ath12k_wifi7`) |
+| **Audio** | ✅ Working | Speakers / PipeWire in GNOME Mobile |
+| **Battery / Power** | ✅ Working | Fuel gauge & battery percentage |
+| **Auto-rotation** | 🟡 WIP (untested fix) | SSC accelerometer works; inverted Y-axis / `ORIENTATION_BOTTOM_UP` fix prepared locally |
+| **Front Camera (`ov32b40`)** | 🟡 WIP (untested fix) | Works at 15 fps with `LIBCAMERA_SOFTISP_MODE=cpu`; gain/black-level/orientation fixes prepared locally (rear sensors remain disabled in DTS) |
+| **Updated `boot_linux.py`** | ⚠️ Untested | Hardcoded `/home/bodya/...` paths removed and pure-Python TCP streaming added |
 
 ---
 
-##  Safe Dual-Boot Architecture
+## Required External Assets (GitHub Releases)
 
-This port is **completely non-destructive** to your primary Android / ColorOS / HyperOS installation:
-* **Slot A**: Untouched Android OS, user data, and vendor partitions.
-* **Slot B**: Dedicated to Linux (`init_boot_b` holds the stage-2 boot ramdisk).
-* Vendor and firmware partitions are mounted **strictly read-only (`-o ro`)** at runtime.
+Large binary images and rootfs bundles are **not** stored in git. Place the downloaded files in the repository directory (or override paths via env vars `BOOT_IMG`, `ALPINE_MOBILE_TAR_ZST`, `ROOTFS_TAR_ZST`):
+
+* **Mainline kernel boot image** (choose one; `boot_linux.py` prefers `camera`):
+  * `boot-dada-mainline-camera.img` (`~34.5 MiB`) — mainline `7.3.0-rc5+` with `ov32b40` front camera support
+  * `boot-dada-mainline-step1-final.img` (`~34.0 MiB`) — earlier mainline `7.3.0-rc5+` image referenced by the older repo commit
+* **Rootfs bundle** (matching the menu option in `boot_linux.py`):
+  * `alpine_gnome_mobile_bundle.tar.gz` (`~1.24 GiB`) — option `[3]` GNOME Mobile 48 (Alpine Edge / postmarketOS)
+  * `debian_lomiri_bundle.tar.zst` (`~231.6 MiB`) — options `[1]` Lomiri / `[2]` Phosh Mobile (Debian Sid) — *note: `.tar.zst` requires `zstd` CLI on the host*
+* **Legacy only (not needed for mainline 7.3 `fastboot boot`)**:
+  * `ksu_stage2_final.img` (`8.0 MiB`) — older Android GKI 6.6 stage-2 ramdisk (`init_boot_b`, slot B)
+  * `alpine-phosh-ready.tar.gz` (`~434.2 MiB`) — older script `launch_phosh_mainline.sh`
 
 ---
 
-##  Quick Start
+## Quick Start (Mainline 7.3 — RAM-only, **untested after path cleanup**)
 
 ### Prerequisites
-* Unlocked bootloader on Xiaomi 15.
-* Linux host machine connected via USB with `adb` and `fastboot` installed.
-* Stage 2 boot image flashed to `init_boot_b`:
-  ```bash
-  fastboot flash init_boot_b ksu_stage2_final.img
-  ```
+* Unlocked bootloader on Xiaomi 15 (`dada`).
+* Host machine with Python 3 and `fastboot` (plus `adb` optional).
+* Downloaded `boot-dada-mainline-camera.img` (or `boot-dada-mainline-step1-final.img`) and rootfs bundle placed in this directory.
 
 ### Booting into Linux
 
-1. Reboot to Fastboot and switch to Slot B:
-   ```bash
-   fastboot set_active b
-   fastboot reboot
-   ```
-
-2. Launch Phosh Desktop via the host helper:
+1. Put the phone in **Fastboot mode** (Volume Down + Power) and keep it connected over USB.
+2. Run:
    ```bash
    ./start_linux.sh
-   # or
+   # or directly (including on Windows):
    python3 boot_linux.py
    ```
-   The script automatically serves modules over HTTP (port 8000), connects over USB network (172.16.42.1), and boots Phosh in under 15 seconds.
+   Optional overrides:
+   ```bash
+   BOOT_IMG=/path/to/boot-dada-mainline-camera.img \
+   ALPINE_MOBILE_TAR_ZST=/path/to/alpine_gnome_mobile_bundle.tar.gz \
+   python3 boot_linux.py
+   ```
+3. `boot_linux.py` calls `fastboot boot <BOOT_IMG>` directly (nothing is flashed to disk), waits for USB networking (`172.16.42.1:23`), streams the rootfs bundle into tmpfs RAM, and launches the selected shell.
 
 ### Returning to Android
+Simply reboot the phone (hold Power until restart) — since mainline 7.3 runs strictly from RAM, your Android installation is untouched.
 
-To return to your normal Android system anytime, reboot into Fastboot mode and switch back to Slot A:
-```bash
-fastboot set_active a
-fastboot reboot
-```
+---
 
+## Kernel Source Notes
+The mainline `7.3.0-rc5+` kernel tree is based on [`7Night-kqx/linux`](https://github.com/7Night-kqx/linux) (`dada-mainline` branch) with local DTS / `ov32b40` bringup changes. A reproducible kernel/initramfs build script has not been published yet.

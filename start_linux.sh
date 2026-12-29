@@ -1,2 +1,4 @@
-#!/bin/bash
-python3 /home/bodya/pmos-dada/boot_linux.py
+#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+exec python3 "${SCRIPT_DIR}/boot_linux.py" "$@"
